@@ -220,7 +220,7 @@ async function sendActionLog(channelId, action, actor, extraFields = []) {
     ];
 
     const embed = new EmbedBuilder()
-        .setColor('#584702')
+        .setColor('#8B0000')
         .setTitle(`📋 ${action}`)
         .addFields(fields)
         .setTimestamp()
@@ -261,7 +261,7 @@ function ticketButtons(closed = false) {
 }
 
 const panelEmbed = new EmbedBuilder()
-    .setColor('#584702')
+    .setColor('#8B0000')
     .setTitle('📩 Elsisy Support Center')
     .setDescription(`**
 ## 🎟️ نظام التذاكر
@@ -443,7 +443,7 @@ client.on('interactionCreate', async interaction => {
             };
             saveTicketData();
 
-            const ticketEmbed = new EmbedBuilder().setColor('#584702').setTitle(`${data.emoji} ${data.name}`)
+            const ticketEmbed = new EmbedBuilder().setColor('#8B0000').setTitle(`${data.emoji} ${data.name}`)
                 .setThumbnail(interaction.user.displayAvatarURL({ dynamic: true })).setDescription(description).setImage(banner)
                 .setFooter({ text: 'Elsisy Community • Ticket System' });
 
@@ -469,12 +469,12 @@ client.on('interactionCreate', async interaction => {
             await sendActionLog(interaction.channel.id, 'تم استلام التذكرة', interaction.user, [
                 { name: '👤 المسؤول الحالي', value: `<@${interaction.user.id}>`, inline: true }
             ]);
-            return interaction.reply({ embeds: [new EmbedBuilder().setColor('#00ff00').setTitle('✅ تم استلام التذكرة').setDescription(`تم استلام التذكرة بواسطة ${interaction.user}\n\nسيتم الرد عليك قريباً.`)] });
+            return interaction.reply({ embeds: [new EmbedBuilder().setColor('#8B0000').setTitle('✅ تم استلام التذكرة').setDescription(`تم استلام التذكرة بواسطة ${interaction.user}\n\nسيتم الرد عليك قريباً.`)] });
         }
 
         if (interaction.isButton() && interaction.customId === 'manage_ticket') {
             if (!isStaff(interaction.member)) return interaction.reply({ content: '❌ زر الإدارة متاح فقط لأعضاء الـ Staff.', ephemeral: true });
-            return interaction.reply({ embeds: [new EmbedBuilder().setColor('#584702').setTitle('⚙️ إدارة التذكرة').setDescription('اختر الإجراء الذي تريد تنفيذه من القائمة التالية.')], components: [managementRow()], ephemeral: true });
+            return interaction.reply({ embeds: [new EmbedBuilder().setColor('#8B0000').setTitle('⚙️ إدارة التذكرة').setDescription('اختر الإجراء الذي تريد تنفيذه من القائمة التالية.')], components: [managementRow()], ephemeral: true });
         }
 
         if (interaction.isButton() && interaction.customId === 'close_ticket') {
@@ -536,7 +536,7 @@ client.on('interactionCreate', async interaction => {
             await sendActionLog(interaction.channel.id, 'تم قفل التذكرة', interaction.user, [
                 { name: '📝 السبب', value: reason.slice(0, 1024), inline: false }
             ]);
-            const closeEmbed = new EmbedBuilder().setColor('#ffaa00').setTitle('🔒 تم إغلاق التذكرة').setDescription(`تم إغلاق التذكرة بواسطة ${interaction.user}\n\n📝 **سبب الإغلاق:**\n> ${reason}`).setTimestamp();
+            const closeEmbed = new EmbedBuilder().setColor('#8B0000').setTitle('🔒 تم إغلاق التذكرة').setDescription(`تم إغلاق التذكرة بواسطة ${interaction.user}\n\n📝 **سبب الإغلاق:**\n> ${reason}`).setTimestamp();
             return interaction.reply({ embeds: [closeEmbed], components: [ticketButtons(true)] });
         }
 
@@ -576,7 +576,7 @@ client.on('interactionCreate', async interaction => {
                 const customId = action === 'add_member' ? 'add_member_select' : action === 'remove_member' ? 'remove_member_select' : 'transfer_member_select';
                 const title = action === 'add_member' ? '➕ إضافة عضو' : action === 'remove_member' ? '➖ حذف عضو' : '👤 نقل المسؤول';
                 const select = new UserSelectMenuBuilder().setCustomId(customId).setPlaceholder('اختر العضو').setMinValues(1).setMaxValues(1);
-                return interaction.update({ embeds: [new EmbedBuilder().setColor('#584702').setTitle(title).setDescription('اختر العضو من القائمة التالية.')], components: [new ActionRowBuilder().addComponents(select)] });
+                return interaction.update({ embeds: [new EmbedBuilder().setColor('#8B0000').setTitle(title).setDescription('اختر العضو من القائمة التالية.')], components: [new ActionRowBuilder().addComponents(select)] });
             }
             if (action === 'rename') {
                 const data = ticketData[interaction.channel.id];
@@ -592,7 +592,7 @@ client.on('interactionCreate', async interaction => {
             if (action === 'move') {
                 const menu = new StringSelectMenuBuilder().setCustomId('move_ticket_select').setPlaceholder('اختر القسم الجديد');
                 Object.entries(tickets).forEach(([key, value]) => menu.addOptions({ label: value.name, value: key, emoji: value.emoji }));
-                return interaction.update({ embeds: [new EmbedBuilder().setColor('#584702').setTitle('📂 نقل التذكرة').setDescription('اختر القسم الذي تريد نقل التذكرة إليه.')], components: [new ActionRowBuilder().addComponents(menu)] });
+                return interaction.update({ embeds: [new EmbedBuilder().setColor('#8B0000').setTitle('📂 نقل التذكرة').setDescription('اختر القسم الذي تريد نقل التذكرة إليه.')], components: [new ActionRowBuilder().addComponents(menu)] });
             }
             if (action === 'delete_ticket') {
                 const data = ticketData[interaction.channel.id];
@@ -631,7 +631,7 @@ client.on('interactionCreate', async interaction => {
                 const ownerMember = await interaction.guild.members.fetch(owner).catch(() => null);
                 const ownerName = ownerMember?.displayName || ownerMember?.user?.globalName || ownerMember?.user?.username || 'صاحب التذكرة';
                 const notifyEmbed = new EmbedBuilder()
-                    .setColor('#ffd000')
+                    .setColor('#8B0000')
                     .setTitle('🔔 تنبيه صاحب التذكرة')
                     .setDescription(`**${ownerName}**، لديك تنبيه جديد من فريق الدعم داخل التذكرة.`)
                     .setTimestamp()
@@ -649,7 +649,7 @@ client.on('interactionCreate', async interaction => {
                     { label: 'قيد المتابعة', value: 'قيد المتابعة', emoji: '🟡' },
                     { label: 'معلقة', value: 'معلقة', emoji: '🟠' }
                 );
-                return interaction.update({ embeds: [new EmbedBuilder().setColor('#584702').setTitle('📊 حالة التذكرة').setDescription('اختر الحالة الجديدة للتذكرة.')], components: [new ActionRowBuilder().addComponents(menu)] });
+                return interaction.update({ embeds: [new EmbedBuilder().setColor('#8B0000').setTitle('📊 حالة التذكرة').setDescription('اختر الحالة الجديدة للتذكرة.')], components: [new ActionRowBuilder().addComponents(menu)] });
             }
         }
 
@@ -662,7 +662,7 @@ client.on('interactionCreate', async interaction => {
                 const addedMember = await interaction.guild.members.fetch(targetId).catch(() => null);
                 const addedName = addedMember?.displayName || addedMember?.user?.globalName || addedMember?.user?.username || `<@${targetId}>`;
                 const addedEmbed = new EmbedBuilder()
-                    .setColor('#00ff00')
+                    .setColor('#8B0000')
                     .setTitle('➕ تم إضافة عضو للتذكرة')
                     .setDescription(`تمت إضافة ${addedMember ? `<@${targetId}>` : addedName} إلى التذكرة بواسطة ${interaction.user}.`)
                     .addFields({ name: '👤 العضو المضاف', value: `<@${targetId}>`, inline: true })
@@ -672,7 +672,7 @@ client.on('interactionCreate', async interaction => {
                 await sendActionLog(interaction.channel.id, 'تم إضافة عضو', interaction.user, [
                     { name: '👤 العضو', value: `<@${targetId}>`, inline: true }
                 ]);
-                return interaction.update({ embeds: [new EmbedBuilder().setColor('#00ff00').setTitle('➕ تمت إضافة العضو').setDescription(`تم منح <@${targetId}> صلاحية الدخول للتذكرة.`)], components: [managementRow()] });
+                return interaction.update({ embeds: [new EmbedBuilder().setColor('#8B0000').setTitle('➕ تمت إضافة العضو').setDescription(`تم منح <@${targetId}> صلاحية الدخول للتذكرة.`)], components: [managementRow()] });
             }
             if (interaction.customId === 'remove_member_select') {
                 if (targetId === data.ownerId) return interaction.reply({ content: '❌ لا يمكن إزالة صاحب التذكرة.', ephemeral: true });
@@ -680,7 +680,7 @@ client.on('interactionCreate', async interaction => {
                 await sendActionLog(interaction.channel.id, 'تم حذف عضو', interaction.user, [
                     { name: '👤 العضو', value: `<@${targetId}>`, inline: true }
                 ]);
-                return interaction.update({ embeds: [new EmbedBuilder().setColor('#00ff00').setTitle('➖ تمت إزالة العضو').setDescription(`تم إزالة <@${targetId}> من التذكرة.`)], components: [managementRow()] });
+                return interaction.update({ embeds: [new EmbedBuilder().setColor('#8B0000').setTitle('➖ تمت إزالة العضو').setDescription(`تم إزالة <@${targetId}> من التذكرة.`)], components: [managementRow()] });
             }
             if (interaction.customId === 'transfer_member_select') {
                 const target = await interaction.guild.members.fetch(targetId).catch(() => null);
@@ -690,7 +690,7 @@ client.on('interactionCreate', async interaction => {
                 await updateTicketLog(interaction.channel.id);
                 const previousResponsible = previousClaimedBy ? `<@${previousClaimedBy}>` : 'لم يكن هناك مسؤول';
                 const transferEmbed = new EmbedBuilder()
-                    .setColor('#00aaff')
+                    .setColor('#8B0000')
                     .setTitle('👤 تم تغيير مسؤول التذكرة')
                     .setDescription(`تم تغيير مسؤول التذكرة بواسطة ${interaction.user}.`)
                     .addFields(
@@ -704,7 +704,7 @@ client.on('interactionCreate', async interaction => {
                     { name: '👤 المسؤول السابق', value: previousResponsible, inline: true },
                     { name: '👤 المسؤول الجديد', value: `<@${targetId}>`, inline: true }
                 ]);
-                return interaction.update({ embeds: [new EmbedBuilder().setColor('#00ff00').setTitle('👤 تم نقل المسؤول').setDescription(`تم تسليم التذكرة إلى <@${targetId}>.`)], components: [managementRow()] });
+                return interaction.update({ embeds: [new EmbedBuilder().setColor('#8B0000').setTitle('👤 تم نقل المسؤول').setDescription(`تم تسليم التذكرة إلى <@${targetId}>.`)], components: [managementRow()] });
             }
         }
 
@@ -720,7 +720,7 @@ client.on('interactionCreate', async interaction => {
                 { name: '📂 القسم السابق', value: oldTypeName || 'غير معروف', inline: true },
                 { name: '📂 القسم الجديد', value: type.name, inline: true }
             ]);
-            return interaction.update({ embeds: [new EmbedBuilder().setColor('#00ff00').setTitle('📂 تم نقل التذكرة').setDescription(`تم نقل التذكرة إلى قسم **${type.name}**.`)], components: [managementRow()] });
+            return interaction.update({ embeds: [new EmbedBuilder().setColor('#8B0000').setTitle('📂 تم نقل التذكرة').setDescription(`تم نقل التذكرة إلى قسم **${type.name}**.`)], components: [managementRow()] });
         }
 
         if (interaction.isStringSelectMenu() && interaction.customId === 'status_select') {
@@ -732,7 +732,7 @@ client.on('interactionCreate', async interaction => {
                 { name: '📊 الحالة السابقة', value: oldStatus || 'غير معروف', inline: true },
                 { name: '📊 الحالة الجديدة', value: data.status, inline: true }
             ]);
-            return interaction.update({ embeds: [new EmbedBuilder().setColor('#00ff00').setTitle('📊 تم تحديث الحالة').setDescription(`الحالة الجديدة: **${data.status}**`)], components: [managementRow()] });
+            return interaction.update({ embeds: [new EmbedBuilder().setColor('#8B0000').setTitle('📊 تم تحديث الحالة').setDescription(`الحالة الجديدة: **${data.status}**`)], components: [managementRow()] });
         }
     } catch (error) {
         console.error(error);
