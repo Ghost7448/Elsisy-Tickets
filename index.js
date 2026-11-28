@@ -28,7 +28,7 @@ const client = new Client({
 // JSON files stored in the bot's working directory.
 const counterFile = './ticket-counter.json';
 const dataFile = './ticket-data.json';
-const banner = 'https://i.postimg.cc/XNdm9Wvw/file-00000000fac881f4bf8abe24be69b5d2.png';
+const banner = 'https://discord.com/channels/@me/1469082883498184899/1576291443536826520';
 
 const tickets = {
     other: { name: 'تقديم علي Editor Team', emoji: '✂️', category: process.env.CATEGORY_OTHER, role: process.env.ROLE_OTHER },
