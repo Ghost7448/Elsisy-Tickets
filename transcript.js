@@ -24,10 +24,37 @@ function formatTime(date) {
 
 function replaceMentions(text, maps = {}) {
     let value = String(text || '');
-    value = value.replace(/<@!?(\d+)>/g, (_, id) => `@${maps.users?.[id] || id}`);
-    value = value.replace(/<@&(\d+)>/g, (_, id) => `@${maps.roles?.[id] || id}`);
+    value = value.replace(/<@!?(\d+)>/g, (_, id) => `@${maps.users?.[id]?.name || maps.users?.[id] || id}`);
+    value = value.replace(/<@&(\d+)>/g, (_, id) => `@${maps.roles?.[id]?.name || maps.roles?.[id] || id}`);
     value = value.replace(/<#(\d+)>/g, (_, id) => `#${maps.channels?.[id] || id}`);
     return value;
+}
+
+function renderDiscordText(text, maps = {}) {
+    const source = String(text || '');
+    const tokenPattern = /<(a?):([a-zA-Z0-9_]{2,32}):(\d+)>|<@!?(\d+)>|<@&(\d+)>|<#(\d+)>/g;
+    let output = '';
+    let lastIndex = 0;
+    for (const match of source.matchAll(tokenPattern)) {
+        output += escapeHTML(source.slice(lastIndex, match.index)).replace(/\n/g, '<br>');
+        if (match[3]) {
+            const animated = match[1] === 'a';
+            const extension = animated ? 'gif' : 'png';
+            const url = `https://cdn.discordapp.com/emojis/${match[3]}.${extension}?size=48&quality=lossless`;
+            output += `<img class="custom-emoji" src="${url}" alt=":${escapeHTML(match[2])}:" title=":${escapeHTML(match[2])}:">`;
+        } else if (match[4]) {
+            const user = maps.users?.[match[4]];
+            output += `<span class="mention mention-user">@${escapeHTML(user?.name || user || match[4])}</span>`;
+        } else if (match[5]) {
+            const role = maps.roles?.[match[5]];
+            output += `<span class="mention mention-role" style="--mention-color:${role?.color || '#e87979'}">@${escapeHTML(role?.name || match[5])}</span>`;
+        } else if (match[6]) {
+            output += `<span class="mention mention-channel">#${escapeHTML(maps.channels?.[match[6]] || match[6])}</span>`;
+        }
+        lastIndex = match.index + match[0].length;
+    }
+    output += escapeHTML(source.slice(lastIndex)).replace(/\n/g, '<br>');
+    return output;
 }
 
 function renderEmbed(embed, maps) {
@@ -37,10 +64,10 @@ function renderEmbed(embed, maps) {
         : '#5865f2';
 
     const author = data.author?.name
-        ? `<div class="embed-author">${escapeHTML(replaceMentions(data.author.name, maps))}</div>`
+        ? `<div class="embed-author">${renderDiscordText(data.author.name, maps)}</div>`
         : '';
     const title = data.title
-        ? `<div class="embed-title">${escapeHTML(replaceMentions(data.title, maps))}</div>`
+        ? `<div class="embed-title">${renderDiscordText(data.title, maps)}</div>`
         : '';
     const url = data.url ? safeUrl(data.url) : '';
     const titleHTML = title && url ? `<a href="${url}" target="_blank" rel="noreferrer" class="embed-title-link">${title}</a>` : title;
@@ -50,7 +77,7 @@ function renderEmbed(embed, maps) {
 
     const fields = Array.isArray(data.fields) ? data.fields.map(field => `
         <div class="embed-field ${field.inline ? 'inline' : ''}">
-            <div class="embed-field-name">${escapeHTML(replaceMentions(field.name || '', maps))}</div>
+            <div class="embed-field-name">${renderDiscordText(field.name || '', maps)}</div>
             <div class="embed-field-value">${escapeHTML(replaceMentions(field.value || '', maps)).replace(/\n/g, '<br>')}</div>
         </div>`).join('') : '';
 
@@ -61,7 +88,7 @@ function renderEmbed(embed, maps) {
         ? `<img class="embed-image" src="${safeUrl(data.image.url)}" alt="">`
         : '';
     const footer = data.footer?.text
-        ? `<div class="embed-footer">${escapeHTML(replaceMentions(data.footer.text, maps))}</div>`
+        ? `<div class="embed-footer">${renderDiscordText(data.footer.text, maps)}</div>`
         : '';
 
     return `<div class="discord-embed" style="--embed-color:${color}">
@@ -81,7 +108,12 @@ async function buildMentionMaps(channel, messages) {
     const roles = {};
     const channels = {};
 
-    for (const [id, role] of guild.roles.cache) roles[id] = role.name;
+    for (const [id, role] of guild.roles.cache) {
+        roles[id] = {
+            name: role.name,
+            color: role.hexColor && role.hexColor !== '#000000' ? role.hexColor : '#e87979'
+        };
+    }
     for (const [id, ch] of guild.channels.cache) channels[id] = ch.name;
 
     const ids = new Set();
@@ -93,7 +125,16 @@ async function buildMentionMaps(channel, messages) {
 
     await Promise.all([...ids].map(async id => {
         const member = guild.members.cache.get(id) || await guild.members.fetch(id).catch(() => null);
-        users[id] = member?.displayName || member?.user?.globalName || member?.user?.username || id;
+        const displayName = member?.displayName || member?.user?.globalName || member?.user?.username || id;
+        const topRole = member?.roles?.cache
+            ?.filter(role => role.id !== guild.id)
+            ?.sort((a, b) => b.position - a.position)
+            ?.find(role => role.color || role.icon);
+        users[id] = {
+            name: displayName,
+            color: topRole?.hexColor && topRole.hexColor !== '#000000' ? topRole.hexColor : '#e87979',
+            roleIcon: topRole?.iconURL?.({ size: 64, extension: 'png' }) || null
+        };
     }));
 
     return { users, roles, channels };
@@ -121,9 +162,15 @@ async function createCustomTranscript(channel, info = {}) {
 
     const messageHTML = messages.map(message => {
         const avatar = message.author.displayAvatarURL({ extension: 'png', size: 128 });
-        const username = escapeHTML(message.member?.displayName || message.author.globalName || message.author.username);
+        const member = message.member || await guild.members.fetch(message.author.id).catch(() => null);
+        const userData = maps.users?.[message.author.id] || {};
+        const username = escapeHTML(member?.displayName || message.author.globalName || message.author.username);
         const tag = escapeHTML(message.author.username);
-        const content = escapeHTML(replaceMentions(message.content || '', maps));
+        const content = renderDiscordText(message.content || '', maps);
+        const memberColor = userData.color || '#e87979';
+        const roleIcon = userData.roleIcon
+            ? `<img class="role-icon" src="${safeUrl(userData.roleIcon)}" alt="" title="Role icon">`
+            : '';
         const time = formatTime(message.createdAt);
         let attachments = '';
 
@@ -146,7 +193,7 @@ async function createCustomTranscript(channel, info = {}) {
             <img class="avatar" src="${safeUrl(avatar)}" alt="">
             <div class="message-content">
                 <div class="message-header">
-                    <span class="username">${username}</span>
+                    <span class="username" style="--name-color:${memberColor}">${roleIcon}<span>${username}</span></span>
                     <span class="tag">@${tag}</span>
                     <time>${time}</time>
                 </div>
@@ -165,18 +212,19 @@ async function createCustomTranscript(channel, info = {}) {
 <title>Ticket ${escapeHTML(info.ticketNumber || '0000')} • Transcript</title>
 <style>
 *{box-sizing:border-box}
-body{margin:0;background:#08090b;color:#eee;font-family:Arial,"Segoe UI",Tahoma,sans-serif;min-height:100vh}
-body:before{content:"";position:fixed;inset:0;background:radial-gradient(circle at 15% 0%,rgba(139,0,0,.16),transparent 32%),radial-gradient(circle at 90% 20%,rgba(139,0,0,.10),transparent 30%);pointer-events:none}
+:root{color-scheme:dark;--glass:rgba(255,255,255,.055);--glass-border:rgba(255,255,255,.13);--red:#e34b58}
+body{margin:0;background:radial-gradient(ellipse at 12% 0%,rgba(150,12,30,.25),transparent 38%),radial-gradient(ellipse at 90% 24%,rgba(95,0,16,.2),transparent 35%),#08090d;color:#eee;font-family:Arial,"Segoe UI",Tahoma,sans-serif;min-height:100vh}
+body:before{content:"";position:fixed;inset:0;background:linear-gradient(120deg,rgba(255,255,255,.025),transparent 38%,rgba(255,30,55,.025));pointer-events:none}
 .wrap{position:relative;max-width:1180px;margin:auto;padding:28px 18px 48px}
-.hero{background:linear-gradient(145deg,#26090c,#101114 65%);border:1px solid rgba(139,0,0,.55);border-radius:24px;padding:25px;box-shadow:0 20px 70px rgba(0,0,0,.42);margin-bottom:18px}
-.brand{display:flex;align-items:center;gap:14px}.logo{width:62px;height:62px;border-radius:18px;background:#30090d;border:1px solid rgba(139,0,0,.65);display:grid;place-items:center;font-size:30px}.title{font-size:27px;font-weight:900;color:#c94343}.sub{color:#92939a;margin-top:5px;font-size:13px}
-.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:22px}.card{background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.07);border-radius:17px;padding:16px;min-width:0;box-shadow:inset 0 1px rgba(255,255,255,.025)}.label{font-size:11px;color:#85868c;margin-bottom:8px}.value{font-weight:800;color:#e87979;overflow-wrap:anywhere;line-height:1.55}
-.summary{margin-top:12px;background:rgba(255,255,255,.025);border:1px solid rgba(255,255,255,.06);border-radius:17px;padding:15px}.summary-title{font-weight:900;color:#c94343;margin-bottom:9px}.summary-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;color:#b9bac0;font-size:13px}.summary-grid b{color:#eee}
-.messages{background:#101114;border:1px solid rgba(255,255,255,.06);border-radius:22px;overflow:hidden;box-shadow:0 18px 60px rgba(0,0,0,.3)}
-.message{display:flex;direction:rtl;gap:13px;padding:17px 19px;border-bottom:1px solid rgba(255,255,255,.045)}.message:hover{background:rgba(139,0,0,.09)}.avatar{width:44px;height:44px;border-radius:50%;object-fit:cover;flex:none}.message-content{min-width:0;flex:1}.message-header{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-bottom:6px}.username{font-weight:900;color:#c94343}.tag{font-size:12px;color:#73747b;direction:ltr}.message-header time{font-size:11px;color:#666870}.text{font-size:14px;line-height:1.75;color:#ddd;white-space:pre-wrap;overflow-wrap:anywhere}
-.attachments{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.attachment-image{max-width:430px;max-height:390px;border-radius:12px;border:1px solid rgba(139,0,0,.45);display:block}.attachment-file{background:#1a1a1e;border:1px solid rgba(255,255,255,.08);padding:8px 12px;border-radius:9px;color:#e87979;text-decoration:none}
+.hero,.messages{background:linear-gradient(135deg,rgba(255,255,255,.085),rgba(255,255,255,.025) 48%,rgba(120,0,20,.10));backdrop-filter:blur(26px) saturate(155%);-webkit-backdrop-filter:blur(26px) saturate(155%);border:1px solid var(--glass-border);box-shadow:0 22px 70px rgba(0,0,0,.42),inset 0 1px rgba(255,255,255,.12)}
+.hero{border-radius:28px;padding:25px;margin-bottom:18px;position:relative;overflow:hidden}.hero:before,.messages:before{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(125deg,rgba(255,255,255,.07),transparent 30%,transparent 70%,rgba(255,55,75,.035))}
+.brand{display:flex;align-items:center;gap:14px}.logo{width:62px;height:62px;border-radius:20px;background:linear-gradient(145deg,rgba(190,20,42,.42),rgba(255,255,255,.06));border:1px solid rgba(255,130,145,.3);display:grid;place-items:center;font-size:30px;box-shadow:inset 0 1px rgba(255,255,255,.2),0 8px 28px rgba(120,0,20,.2)}.title{font-size:27px;font-weight:900;color:#ff6876;text-shadow:0 0 24px rgba(255,50,70,.2)}.sub{color:#aaa;margin-top:5px;font-size:13px}
+.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:22px}.card{background:rgba(255,255,255,.045);backdrop-filter:blur(18px);border:1px solid rgba(255,255,255,.09);border-radius:19px;padding:16px;min-width:0;box-shadow:inset 0 1px rgba(255,255,255,.09),0 8px 25px rgba(0,0,0,.12)}.label{font-size:11px;color:#a0a0a8;margin-bottom:8px}.value{font-weight:800;color:#ff8790;overflow-wrap:anywhere;line-height:1.55}
+.summary{margin-top:12px;background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.085);border-radius:19px;padding:15px;backdrop-filter:blur(16px)}.summary-title{font-weight:900;color:#ff6876;margin-bottom:9px}.summary-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;color:#b9bac0;font-size:13px}.summary-grid b{color:#eee}
+.messages{position:relative;border-radius:25px;overflow:hidden}.message{display:flex;direction:rtl;gap:13px;padding:17px 19px;border-bottom:1px solid rgba(255,255,255,.065);position:relative;transition:background .2s}.message:hover{background:rgba(255,70,90,.075)}.avatar{width:44px;height:44px;border-radius:16px;object-fit:cover;flex:none;border:1px solid rgba(255,255,255,.16);box-shadow:0 5px 18px rgba(0,0,0,.25)}.message-content{min-width:0;flex:1}.message-header{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-bottom:6px}.username{display:inline-flex;align-items:center;gap:6px;font-weight:900;color:var(--name-color,#ff8790)}.username>span{color:var(--name-color,#ff8790)}.role-icon{width:17px;height:17px;object-fit:contain;filter:drop-shadow(0 1px 4px rgba(255,255,255,.18))}.tag{font-size:12px;color:#85858e;direction:ltr}.message-header time{font-size:11px;color:#777984}.text{font-size:14px;line-height:1.8;color:#e4e4e8;white-space:pre-wrap;overflow-wrap:anywhere}.custom-emoji{width:1.45em;height:1.45em;object-fit:contain;vertical-align:-.35em;margin:0 .08em}.mention{display:inline-block;border-radius:6px;padding:0 5px;font-weight:700;background:rgba(255,255,255,.09);border:1px solid rgba(255,255,255,.07)}.mention-user{color:#ff9ba5;background:rgba(220,45,65,.13)}.mention-role{color:var(--mention-color);background:color-mix(in srgb,var(--mention-color) 15%,transparent)}.mention-channel{color:#b8a5ff;background:rgba(140,110,255,.12)}
+.attachments{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.attachment-image{max-width:430px;max-height:390px;border-radius:15px;border:1px solid rgba(255,130,145,.25);display:block;box-shadow:0 10px 30px rgba(0,0,0,.2)}.attachment-file{background:rgba(255,255,255,.06);backdrop-filter:blur(12px);border:1px solid rgba(255,255,255,.1);padding:8px 12px;border-radius:12px;color:#ff929b;text-decoration:none}
 .message-embeds{display:flex;flex-direction:column;gap:10px;margin-top:11px}.discord-embed{display:flex;direction:ltr;background:#1b1d21;border-radius:8px;border-left:4px solid var(--embed-color);padding:12px;gap:12px;max-width:760px;box-shadow:0 5px 20px rgba(0,0,0,.18)}.embed-main{min-width:0;flex:1;text-align:left}.embed-author{font-size:12px;color:#ddd;font-weight:700;margin-bottom:7px}.embed-title,.embed-title-link{font-size:16px;color:#fff;font-weight:800;text-decoration:none;margin-bottom:7px}.embed-description{font-size:13px;color:#dcdee1;line-height:1.55;white-space:normal}.embed-fields{display:grid;grid-template-columns:1fr;gap:9px;margin-top:11px}.embed-field.inline{display:inline-block;width:31%;vertical-align:top;margin-right:2%}.embed-field-name{font-size:12px;font-weight:800;color:#fff;margin-bottom:3px}.embed-field-value{font-size:12px;color:#c9cbd0;line-height:1.5;white-space:normal}.embed-image{display:block;max-width:100%;max-height:330px;border-radius:7px;margin-top:11px}.embed-thumb{width:80px;height:80px;object-fit:cover;border-radius:7px;flex:none}.embed-footer{border-top:1px solid rgba(255,255,255,.07);margin-top:11px;padding-top:8px;color:#9a9ca2;font-size:11px}
-.footer{text-align:center;color:#65656b;padding:22px 0 0;font-size:12px}.footer b{color:#c94343}
+.footer{text-align:center;color:#777984;padding:22px 0 0;font-size:12px}.footer b{color:#ff6876}
 @media(max-width:800px){.cards{grid-template-columns:repeat(2,1fr)}.summary-grid{grid-template-columns:1fr 1fr}.embed-field.inline{width:100%;margin:0}}
 @media(max-width:520px){.wrap{padding:14px 10px 30px}.cards{grid-template-columns:1fr 1fr;gap:8px}.hero{padding:18px}.message{padding:13px 12px}.avatar{width:37px;height:37px}.title{font-size:21px}.summary-grid{grid-template-columns:1fr}.discord-embed{max-width:100%}.embed-thumb{width:60px;height:60px}}
 </style>
