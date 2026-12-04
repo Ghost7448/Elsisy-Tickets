@@ -164,9 +164,8 @@ async function createCustomTranscript(channel, info = {}) {
 
     const messageHTML = messages.map(message => {
         const avatar = message.author.displayAvatarURL({ extension: 'png', size: 128 });
-        const member = message.member || await guild.members.fetch(message.author.id).catch(() => null);
         const userData = maps.users?.[message.author.id] || {};
-        const username = escapeHTML(member?.displayName || message.author.globalName || message.author.username);
+        const username = escapeHTML(userData.name || message.member?.displayName || message.author.globalName || message.author.username);
         const tag = escapeHTML(message.author.username);
         const content = renderDiscordText(message.content || '', maps);
         const memberColor = userData.color || '#e87979';
