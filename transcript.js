@@ -118,6 +118,7 @@ async function buildMentionMaps(channel, messages) {
 
     const ids = new Set();
     for (const message of messages) {
+        ids.add(message.author.id);
         const content = message.content || '';
         for (const match of content.matchAll(/<@!?(\d+)>/g)) ids.add(match[1]);
         for (const mention of message.mentions?.users?.keys?.() || []) ids.add(mention);
@@ -126,14 +127,15 @@ async function buildMentionMaps(channel, messages) {
     await Promise.all([...ids].map(async id => {
         const member = guild.members.cache.get(id) || await guild.members.fetch(id).catch(() => null);
         const displayName = member?.displayName || member?.user?.globalName || member?.user?.username || id;
-        const topRole = member?.roles?.cache
+        const memberRoles = member?.roles?.cache
             ?.filter(role => role.id !== guild.id)
-            ?.sort((a, b) => b.position - a.position)
-            ?.find(role => role.color || role.icon);
+            ?.sort((a, b) => b.position - a.position) || [];
+        const colorRole = memberRoles.find(role => role.color && role.hexColor !== '#000000');
+        const iconRole = memberRoles.find(role => role.icon);
         users[id] = {
             name: displayName,
-            color: topRole?.hexColor && topRole.hexColor !== '#000000' ? topRole.hexColor : '#e87979',
-            roleIcon: topRole?.iconURL?.({ size: 64, extension: 'png' }) || null
+            color: colorRole?.hexColor || '#e87979',
+            roleIcon: iconRole?.iconURL?.({ size: 64, extension: 'png' }) || null
         };
     }));
 
