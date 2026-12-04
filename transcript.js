@@ -91,13 +91,13 @@ function renderEmbed(embed, maps) {
     const url = data.url ? safeUrl(data.url) : '';
     const titleHTML = title && url ? `<a href="${url}" target="_blank" rel="noreferrer" class="embed-title-link">${title}</a>` : title;
     const description = data.description
-        ? `<div class="embed-description">${escapeHTML(replaceMentions(data.description, maps)).replace(/\n/g, '<br>')}</div>`
+        ? `<div class="embed-description">${renderDiscordText(data.description, maps)}</div>`
         : '';
 
     const fields = Array.isArray(data.fields) ? data.fields.map(field => `
         <div class="embed-field ${field.inline ? 'inline' : ''}">
             <div class="embed-field-name">${renderDiscordText(field.name || '', maps)}</div>
-            <div class="embed-field-value">${escapeHTML(replaceMentions(field.value || '', maps)).replace(/\n/g, '<br>')}</div>
+            <div class="embed-field-value">${renderDiscordText(field.value || '', maps)}</div>
         </div>`).join('') : '';
 
     const thumbnail = data.thumbnail?.url
