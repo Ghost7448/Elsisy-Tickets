@@ -295,6 +295,60 @@ const panelMenu = new StringSelectMenuBuilder().setCustomId('ticket_menu').setPl
 Object.entries(tickets).forEach(([key, value]) => panelMenu.addOptions({ label: value.name, value: key, emoji: value.emoji }));
 const panelRow = new ActionRowBuilder().addComponents(panelMenu);
 
+
+async function recordDeletedMessage(message) {
+    try {
+        if (!message?.guild || !message.channel?.id) return;
+        const channel = message.channel;
+        const isKnownTicket = Boolean(ticketData[channel.id])
+            || /^(?:ticket_|ticket-|Closed-Climed-)/i.test(channel.name || '')
+            || Object.values(tickets).some(type => type.category && type.category === channel.parentId);
+        if (!isKnownTicket) return;
+
+        const snapshot = message.partial
+            ? await message.fetch().catch(() => message)
+            : message;
+        const data = ticketData[channel.id] || recoverTicketData(channel);
+        if (!data) return;
+
+        if (!Array.isArray(data.deletedMessages)) data.deletedMessages = [];
+        const author = snapshot.member?.displayName
+            || snapshot.author?.globalName
+            || snapshot.author?.username
+            || 'عضو غير معروف';
+        data.deletedMessages.push({
+            messageId: snapshot.id || message.id || null,
+            author,
+            authorId: snapshot.author?.id || null,
+            content: String(snapshot.content || '').slice(0, 4000),
+            deletedAt: Date.now(),
+            attachments: [...(snapshot.attachments?.values?.() || [])].map(file => ({
+                name: file.name || 'Attachment',
+                url: file.url || null,
+                contentType: file.contentType || null
+            })),
+            embeds: (snapshot.embeds || []).map(embed => {
+                const value = typeof embed.toJSON === 'function' ? embed.toJSON() : (embed.data || embed);
+                return { title: value.title || '', description: value.description || '' };
+            })
+        });
+
+        // Keep the ticket data file bounded while retaining a substantial audit history.
+        if (data.deletedMessages.length > 1000) {
+            data.deletedMessages.splice(0, data.deletedMessages.length - 1000);
+        }
+        saveTicketData();
+        console.log(`[TRANSCRIPT] Recorded deleted message ${snapshot.id || message.id} in ticket ${channel.id}`);
+    } catch (error) {
+        console.error('[TRANSCRIPT] Failed to record deleted message:', error);
+    }
+}
+
+client.on('messageDelete', recordDeletedMessage);
+client.on('messageDeleteBulk', async messages => {
+    for (const message of messages.values()) await recordDeletedMessage(message);
+});
+
 client.once('clientReady', () => console.log(`${client.user.tag} جاهز`));
 
 client.on('interactionCreate', async interaction => {
@@ -617,6 +671,7 @@ client.on('interactionCreate', async interaction => {
                     closedBy: data.closedBy,
                     deletedBy: data.deletedBy,
                     closeReason: data.closeReason,
+                    deletedMessages: data.deletedMessages || [],
                     guild: interaction.guild
                 });
                 const logChannel = await getLogChannel();
