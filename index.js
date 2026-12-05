@@ -590,7 +590,7 @@ client.on('interactionCreate', async interaction => {
             if (!isStaff(interaction.member)) return interaction.reply({ content: '❌ ليس لديك صلاحية حذف التذكرة.', ephemeral: true });
             if (!data) return interaction.reply({ content: '❌ تعذر استعادة بيانات التذكرة القديمة.', ephemeral: true });
 
-            await interaction.deferReply({ ephemeral: true });
+            await interaction.deferReply();
             data.deletedBy = interaction.user.id;
             data.deletedAt = Date.now();
             saveTicketData();
@@ -610,13 +610,21 @@ client.on('interactionCreate', async interaction => {
                 closedBy: data.closedBy,
                 deletedBy: data.deletedBy,
                 closeReason: data.closeReason,
+                closedAt: data.closedAt,
+                deletedMessages: data.deletedMessages || [],
                 guild: interaction.guild
             });
 
             const logChannel = await getLogChannel();
             if (logChannel?.isTextBased()) await logChannel.send({ content: `📄 **Transcript التذكرة ${data.number}**`, files: [transcript] });
 
-            await interaction.editReply({ content: '✅ تم حفظ الـ Transcript وسيتم حذف التذكرة خلال 5 ثواني.' });
+            const completionEmbed = new EmbedBuilder()
+                .setColor('#16A34A')
+                .setTitle('✅ تم حفظ الـ Transcript بنجاح')
+                .setDescription('تم حفظ سجل التذكرة وإرساله إلى قناة السجلات.\n\n🗑️ سيتم حذف التذكرة خلال **5 ثواني**.')
+                .setFooter({ text: `Elsisy Community • Ticket #${data.number || '0000'}` })
+                .setTimestamp();
+            await interaction.editReply({ embeds: [completionEmbed] });
             setTimeout(async () => { try { await interaction.channel.delete(); } catch {} }, 5000);
             return;
         }
