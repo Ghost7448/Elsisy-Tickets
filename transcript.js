@@ -236,8 +236,7 @@ async function createCustomTranscript(channel, info = {}) {
             : '';
 
         const edited = message.editedAt ? `<span class="edited-indicator" title="آخر تعديل: ${escapeHTML(formatTime(message.editedAt))}">(تم التعديل)</span>` : '';
-        const searchable = escapeHTML([message.content || '', message.author.username, userData.name || ''].join(' ').toLowerCase());
-        return `<article class="message" id="msg-${escapeHTML(message.id)}" data-search="${searchable}" data-author="${escapeHTML(message.author.id)}">
+        return `<article class="message" id="msg-${escapeHTML(message.id)}" data-author="${escapeHTML(message.author.id)}">
             <img class="avatar" src="${safeUrl(avatar)}" alt="">
             <div class="message-content">
                 <div class="message-header">
@@ -290,6 +289,60 @@ body:before{content:"";position:fixed;inset:0;background:linear-gradient(120deg,
 .message-embeds{display:flex;flex-direction:column;gap:10px;margin-top:11px}.discord-embed{display:flex;direction:ltr;background:#1b1d21;border-radius:8px;border-left:4px solid var(--embed-color);padding:12px;gap:12px;max-width:760px;box-shadow:0 5px 20px rgba(0,0,0,.18)}.embed-main{min-width:0;flex:1;text-align:left}.embed-author{font-size:12px;color:#ddd;font-weight:700;margin-bottom:7px}.embed-title,.embed-title-link{font-size:16px;color:#fff;font-weight:800;text-decoration:none;margin-bottom:7px}.embed-description{font-size:13px;color:#dcdee1;line-height:1.55;white-space:normal}.embed-fields{display:grid;grid-template-columns:1fr;gap:9px;margin-top:11px}.embed-field.inline{display:inline-block;width:31%;vertical-align:top;margin-right:2%}.embed-field-name{font-size:12px;font-weight:800;color:#fff;margin-bottom:3px}.embed-field-value{font-size:12px;color:#c9cbd0;line-height:1.5;white-space:normal}.embed-image{display:block;max-width:100%;max-height:330px;border-radius:7px;margin-top:11px}.embed-thumb{width:80px;height:80px;object-fit:cover;border-radius:7px;flex:none}.embed-footer{border-top:1px solid rgba(255,255,255,.07);margin-top:11px;padding-top:8px;color:#9a9ca2;font-size:11px}
 .footer{text-align:center;color:#777984;padding:22px 0 0;font-size:12px}.footer b{color:#ff6876}
 .toolbar{display:flex;gap:9px;flex-wrap:wrap;margin:0 0 14px;position:relative;z-index:1}.toolbar input{flex:1;min-width:180px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.13);border-radius:12px;padding:11px 14px;color:#fff;outline:none}.tool-btn{background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.13);border-radius:12px;color:#eee;padding:10px 14px;cursor:pointer}.tool-btn:hover{background:rgba(227,75,88,.2)}.reply-preview{display:flex;align-items:center;gap:8px;max-width:700px;margin:3px 0 8px;padding:7px 10px;border-left:3px solid #777;border-radius:5px;background:rgba(255,255,255,.045);color:#aeb0b7;text-decoration:none;font-size:12px;overflow:hidden}.reply-preview b{color:#ff9aa4;flex:none}.reply-preview span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.reply-preview.unavailable{opacity:.65}.reply-mark{font-size:16px}.edited-indicator{display:block;color:#85858e;font-size:10px;margin-top:4px}.timeline,.deleted-panel{position:relative;margin:12px 0;background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.085);border-radius:18px;padding:15px}.timeline-title,.deleted-panel>b{display:block;color:#ff8790;font-weight:900;margin-bottom:12px}.timeline-item{display:flex;align-items:center;gap:10px;padding:6px 0;color:#c8c8ce;font-size:12px}.timeline-item i{width:7px;height:7px;border-radius:50%;background:#e34b58;box-shadow:0 0 10px #e34b5870}.timeline-item time{margin-left:auto;color:#85858e}.deleted-item{border-top:1px solid #ffffff12;padding:9px 0;font-size:12px}.deleted-item time{float:right;color:#888}.deleted-item p{margin:5px 0;color:#ddd}.light-mode{color-scheme:light;background:#eef0f5;color:#222}.light-mode:before{opacity:.15}.light-mode .hero,.light-mode .messages,.light-mode .card,.light-mode .summary,.light-mode .timeline,.light-mode .deleted-panel{background:rgba(255,255,255,.82);border-color:#00000018;box-shadow:0 12px 35px #27304418}.light-mode .text,.light-mode .summary-grid,.light-mode .timeline-item,.light-mode .deleted-item p{color:#30323a}.light-mode .tag,.light-mode .message-header time,.light-mode .label{color:#737782}.light-mode .message{border-color:#00000010}.light-mode .message:hover{background:#e34b5810}.light-mode .toolbar input,.light-mode .tool-btn{color:#222;background:#fff;border-color:#00000020}.light-mode .discord-embed{background:#e5e7eb}.light-mode .embed-title,.light-mode .embed-field-name{color:#202127}.lightbox{display:none;position:fixed;inset:0;z-index:9999;background:#050609ed;align-items:center;justify-content:center;padding:20px}.lightbox.open{display:flex}.lightbox img{max-width:95vw;max-height:90vh;object-fit:contain;border-radius:12px}.lightbox button{position:absolute;top:18px;right:20px;background:#ffffff20;border:1px solid #ffffff40;color:white;border-radius:50%;width:40px;height:40px;font-size:22px;cursor:pointer}
+
+/* Theme readability, motion and interaction polish */
+.hero,.messages,.card,.summary,.timeline,.deleted-panel,.message,.tool-btn,.attachment-image,.attachment-file,.discord-embed{transition:background-color .28s ease,border-color .28s ease,color .28s ease,box-shadow .28s ease,transform .22s ease,opacity .28s ease}
+.hero,.timeline,.deleted-panel,.summary,.card{animation:transcriptRise .65s cubic-bezier(.2,.75,.25,1) both}
+.cards .card:nth-child(2){animation-delay:.07s}.cards .card:nth-child(3){animation-delay:.14s}.cards .card:nth-child(4){animation-delay:.21s}
+.message{animation:messageReveal .45s ease both}
+.message:nth-child(2){animation-delay:.025s}.message:nth-child(3){animation-delay:.05s}.message:nth-child(4){animation-delay:.075s}.message:nth-child(5){animation-delay:.1s}
+.tool-btn{position:relative;overflow:hidden;transition:transform .16s ease,background .2s ease,border-color .2s ease,box-shadow .2s ease}
+.tool-btn:hover{transform:translateY(-2px);box-shadow:0 7px 18px rgba(227,75,88,.18)}
+.tool-btn:active,.lightbox button:active{transform:scale(.93);box-shadow:inset 0 2px 7px rgba(0,0,0,.2)}
+.lightbox button{transition:transform .16s ease,background .2s ease}
+.attachment-image,.embed-image,.embed-thumb{transition:transform .22s ease,filter .22s ease}
+.attachment-image:hover,.embed-image:hover,.embed-thumb:hover{transform:scale(1.015);filter:brightness(1.06)}
+.reply-preview{transition:background .2s ease,transform .2s ease}.reply-preview:hover{background:rgba(227,75,88,.13);transform:translateX(-3px)}
+.light-mode{background:radial-gradient(ellipse at 12% 0%,#ffe1e5,transparent 42%),radial-gradient(ellipse at 90% 24%,#e5e9ff,transparent 38%),#f1f3f8;color:#252833}
+.light-mode:before{opacity:.12}
+.light-mode .hero,.light-mode .messages{background:rgba(255,255,255,.88);border-color:#d9dce5;box-shadow:0 18px 48px rgba(35,42,60,.10),inset 0 1px #fff}
+.light-mode .hero:before,.light-mode .messages:before{opacity:.25}
+.light-mode .title,.light-mode .summary-title,.light-mode .timeline-title,.light-mode .deleted-panel>b{color:#c52e43;text-shadow:none}
+.light-mode .sub,.light-mode .label,.light-mode .tag,.light-mode .message-header time,.light-mode .footer,.light-mode .footer span{color:#6b7080}
+.light-mode .card,.light-mode .summary,.light-mode .timeline,.light-mode .deleted-panel{background:rgba(255,255,255,.78);border-color:#e0e2e9;box-shadow:0 6px 20px rgba(30,40,60,.055)}
+.light-mode .value{color:#a92338}
+.light-mode .summary-grid,.light-mode .timeline-item,.light-mode .deleted-item p{color:#343846}
+.light-mode .summary-grid b{color:#202432}
+.light-mode .message{border-color:#e6e7ed}
+.light-mode .message:hover{background:#fff0f2}
+.light-mode .text{color:#303440}
+.light-mode .text strong,.light-mode .md-heading{color:#171b26}
+.light-mode .md-quote{color:#555b69;border-left-color:#c52e43}
+.light-mode .inline-code,.light-mode .code-block{background:#eceef3;border-color:#d9dce5;color:#8e2638}
+.light-mode .code-block{color:#303440}
+.light-mode .spoiler{background:#626878}
+.light-mode .message-link{color:#315fae}
+.light-mode .mention{border-color:#dfe1e8}
+.light-mode .mention-user{color:#a92338;background:#fce8eb}
+.light-mode .mention-channel{color:#6548b5;background:#eee9ff}
+.light-mode .attachment-file{background:#f6e9ec;border-color:#edcbd1;color:#a92338}
+.light-mode .discord-embed{background:#f0f1f5;border:1px solid #dfe1e8;border-left:4px solid var(--embed-color);box-shadow:0 4px 14px rgba(30,40,60,.06)}
+.light-mode .embed-author,.light-mode .embed-description,.light-mode .embed-field-value{color:#454a57}
+.light-mode .embed-title,.light-mode .embed-title-link,.light-mode .embed-field-name{color:#202432}
+.light-mode .embed-footer{border-color:#dfe1e8;color:#737887}
+.light-mode .reply-preview{background:#f1f2f6;border-color:#dfe1e8;color:#5b6070}
+.light-mode .reply-preview b{color:#a92338}
+.light-mode .edited-indicator{color:#777c89}
+.light-mode .deleted-item{border-color:#e4e5eb}
+.light-mode .timeline-item time{color:#737887}
+.light-mode .tool-btn{background:#fff;color:#303440;border-color:#d8dbe4}
+.light-mode .tool-btn:hover{background:#fff0f2;border-color:#e7aab4}
+.light-mode .server-tag{background:#e1e3e9;border-color:#d0d3dc;color:#303440}
+.light-mode .logo{background:linear-gradient(145deg,#ffe2e6,#fff);border-color:#efc1c9;box-shadow:0 8px 22px #a9233818}
+@keyframes transcriptRise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:translateY(0)}}
+@keyframes messageReveal{from{opacity:0;transform:translateY(9px)}to{opacity:1;transform:translateY(0)}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;scroll-behavior:auto!important;transition-duration:.01ms!important}}
+
 @media(max-width:800px){.cards{grid-template-columns:repeat(2,1fr)}.summary-grid{grid-template-columns:1fr 1fr}.embed-field.inline{width:100%;margin:0}}
 @media(max-width:520px){.wrap{padding:14px 10px 30px}.cards{grid-template-columns:1fr 1fr;gap:8px}.hero{padding:18px}.message{padding:13px 12px}.avatar{width:37px;height:37px}.title{font-size:21px}.summary-grid{grid-template-columns:1fr}.discord-embed{max-width:100%}.embed-thumb{width:60px;height:60px}}
 </style>
@@ -318,19 +371,14 @@ body:before{content:"";position:fixed;inset:0;background:linear-gradient(120deg,
 </section>
 ${timelineHTML ? `<section class="timeline"><div class="timeline-title">🕒 Ticket Timeline</div>${timelineHTML}</section>` : ''}
 ${deletedHTML}
-<div class="toolbar"><input id="transcriptSearch" type="search" placeholder="ابحث في الرسائل أو أسماء الأعضاء..." aria-label="Search transcript"><button class="tool-btn" id="clearSearch" type="button">مسح البحث</button><button class="tool-btn" id="themeToggle" type="button">☀️ / 🌙 المظهر</button></div>
+<div class="toolbar"><button class="tool-btn" id="themeToggle" type="button">☀️ / 🌙 المظهر</button></div>
 <section class="messages">${messageHTML || '<div style="padding:30px;text-align:center;color:#777">لا توجد رسائل في التذكرة.</div>'}</section>
 <div class="lightbox" id="imageLightbox" role="dialog" aria-modal="true"><button type="button" id="closeLightbox" aria-label="إغلاق">×</button><img id="lightboxImage" alt="Preview"></div>
 <div class="footer"><b>Elsisy Community</b> • Ticket System • Cairo Time</div>
 </div>
 <script>
 (() => {
- const search = document.getElementById('transcriptSearch');
- const clear = document.getElementById('clearSearch');
  const theme = document.getElementById('themeToggle');
- const messages = [...document.querySelectorAll('.message')];
- search?.addEventListener('input', () => { const q = search.value.trim().toLowerCase(); messages.forEach(el => { el.hidden = q && !el.dataset.search.includes(q); }); });
- clear?.addEventListener('click', () => { search.value = ''; search.dispatchEvent(new Event('input')); });
  theme?.addEventListener('click', () => document.body.classList.toggle('light-mode'));
  const box = document.getElementById('imageLightbox'); const preview = document.getElementById('lightboxImage');
  document.querySelectorAll('.attachment-image,.embed-image,.embed-thumb').forEach(img => { img.style.cursor = 'zoom-in'; img.addEventListener('click', event => { event.preventDefault(); preview.src = img.src; box.classList.add('open'); }); });
