@@ -260,7 +260,7 @@ async function createCustomTranscript(channel, info = {}) {
     const deletedMessages = Array.isArray(info.deletedMessages) ? info.deletedMessages : [];
     const deletedHTML = deletedMessages.length ? `<section class="deleted-panel"><b>🗑️ تم اكتشاف رسائل محذوفة (${deletedMessages.length})</b>${deletedMessages.map(item => {
         const deletedTime = item.deletedAt || item.time || null;
-        const content = item.content ? renderDiscordText(item.content, maps) : '<em>لا يوجد نص في الرسالة</em>';
+        const content = item.content ? renderDiscordText(item.content, maps) : '<em>محتوى الرسالة غير متاح وقت الحذف (قد تكون اتحذفت قبل بدء التسجيل)</em>';
         const files = Array.isArray(item.attachments) && item.attachments.length
             ? '<div class="deleted-attachments">' + item.attachments.map(file => {
                 const url = file.url ? safeUrl(file.url) : '#';
