@@ -14,7 +14,8 @@ const {
     ChannelType,
     ModalBuilder,
     TextInputBuilder,
-    TextInputStyle
+    TextInputStyle,
+    Partials
 } = require('discord.js');
 
 const { createCustomTranscript } = require('./transcript');
@@ -22,7 +23,8 @@ require('dotenv').config();
 const fs = require('fs');
 
 const client = new Client({
-    intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent]
+    intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent],
+    partials: [Partials.Message, Partials.Channel]
 });
 
 // JSON files stored in the bot's working directory.
@@ -296,49 +298,93 @@ Object.entries(tickets).forEach(([key, value]) => panelMenu.addOptions({ label: 
 const panelRow = new ActionRowBuilder().addComponents(panelMenu);
 
 
+
+function isTicketChannel(channel) {
+    if (!channel?.id) return false;
+    return Boolean(ticketData[channel.id])
+        || /^(?:ticket_|ticket-|Closed-Climed-)/i.test(channel.name || '')
+        || Object.values(tickets).some(type => type.category && type.category === channel.parentId);
+}
+
+function getMessageSnapshot(message) {
+    return {
+        messageId: message.id,
+        author: message.member?.displayName
+            || message.author?.globalName
+            || message.author?.username
+            || 'عضو غير معروف',
+        authorId: message.author?.id || null,
+        content: String(message.content || '').slice(0, 4000),
+        createdAt: message.createdTimestamp || Date.now(),
+        attachments: [...(message.attachments?.values?.() || [])].map(file => ({
+            name: file.name || 'Attachment',
+            url: file.url || null,
+            contentType: file.contentType || null
+        })),
+        embeds: (message.embeds || []).map(embed => {
+            const value = typeof embed.toJSON === 'function' ? embed.toJSON() : (embed.data || embed);
+            return { title: value.title || '', description: value.description || '' };
+        })
+    };
+}
+
+// Archive messages as they arrive. A deleted message cannot be fetched afterwards.
+client.on('messageCreate', message => {
+    try {
+        if (!message.guild || message.author?.bot || !isTicketChannel(message.channel)) return;
+        const data = ticketData[message.channel.id] || recoverTicketData(message.channel);
+        if (!data) return;
+        if (!Array.isArray(data.messageArchive)) data.messageArchive = [];
+        data.messageArchive.push(getMessageSnapshot(message));
+        if (data.messageArchive.length > 2000) {
+            data.messageArchive.splice(0, data.messageArchive.length - 2000);
+        }
+        saveTicketData();
+    } catch (error) {
+        console.error('[TRANSCRIPT] Failed to archive ticket message:', error);
+    }
+});
+
 async function recordDeletedMessage(message) {
     try {
-        if (!message?.guild || !message.channel?.id) return;
-        const channel = message.channel;
-        const isKnownTicket = Boolean(ticketData[channel.id])
-            || /^(?:ticket_|ticket-|Closed-Climed-)/i.test(channel.name || '')
-            || Object.values(tickets).some(type => type.category && type.category === channel.parentId);
-        if (!isKnownTicket) return;
-
-        const snapshot = message.partial
-            ? await message.fetch().catch(() => message)
-            : message;
-        const data = ticketData[channel.id] || recoverTicketData(channel);
+        if (!message?.guild || !message.channel?.id || !isTicketChannel(message.channel)) return;
+        const data = ticketData[message.channel.id] || recoverTicketData(message.channel);
         if (!data) return;
 
         if (!Array.isArray(data.deletedMessages)) data.deletedMessages = [];
-        const author = snapshot.member?.displayName
-            || snapshot.author?.globalName
-            || snapshot.author?.username
-            || 'عضو غير معروف';
-        data.deletedMessages.push({
-            messageId: snapshot.id || message.id || null,
-            author,
-            authorId: snapshot.author?.id || null,
-            content: String(snapshot.content || '').slice(0, 4000),
-            deletedAt: Date.now(),
-            attachments: [...(snapshot.attachments?.values?.() || [])].map(file => ({
-                name: file.name || 'Attachment',
-                url: file.url || null,
-                contentType: file.contentType || null
-            })),
-            embeds: (snapshot.embeds || []).map(embed => {
-                const value = typeof embed.toJSON === 'function' ? embed.toJSON() : (embed.data || embed);
-                return { title: value.title || '', description: value.description || '' };
-            })
+        if (data.deletedMessages.some(item => item.messageId === message.id)) return;
+
+        const archivedIndex = Array.isArray(data.messageArchive)
+            ? data.messageArchive.findIndex(item => item.messageId === message.id)
+            : -1;
+        const archived = archivedIndex >= 0 ? data.messageArchive[archivedIndex] : null;
+
+        // If this message was already in Discord.js cache, use it as a fallback.
+        const cached = message.partial
+            ? message.channel.messages?.cache?.get(message.id)
+            : message;
+        const snapshot = archived || (cached ? getMessageSnapshot(cached) : {
+            messageId: message.id,
+            author: message.author?.globalName || message.author?.username || 'عضو غير معروف',
+            authorId: message.author?.id || null,
+            content: '',
+            attachments: [],
+            embeds: []
         });
 
-        // Keep the ticket data file bounded while retaining a substantial audit history.
+        data.deletedMessages.push({
+            ...snapshot,
+            deletedAt: Date.now(),
+            contentAvailable: Boolean(snapshot.content)
+        });
+
+        if (archivedIndex >= 0) data.messageArchive.splice(archivedIndex, 1);
         if (data.deletedMessages.length > 1000) {
             data.deletedMessages.splice(0, data.deletedMessages.length - 1000);
         }
+
         saveTicketData();
-        console.log(`[TRANSCRIPT] Recorded deleted message ${snapshot.id || message.id} in ticket ${channel.id}`);
+        console.log(`[TRANSCRIPT] Recorded deleted message ${message.id} in ticket ${message.channel.id}; contentAvailable=${Boolean(snapshot.content)}`);
     } catch (error) {
         console.error('[TRANSCRIPT] Failed to record deleted message:', error);
     }
