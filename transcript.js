@@ -198,12 +198,17 @@ async function createCustomTranscript(channel, info = {}) {
     const ownerName = info.owner || 'غير معروف';
     const claimedName = info.claimedBy || 'لم يتم الاستلام';
 
+    const messageById = new Map(messages.map(message => [message.id, message]));
     const messageHTML = messages.map(message => {
         const avatar = message.author.displayAvatarURL({ extension: 'png', size: 128 });
         const userData = maps.users?.[message.author.id] || {};
         const username = escapeHTML(userData.name || message.member?.displayName || message.author.globalName || message.author.username);
         const tag = escapeHTML(message.author.username);
         const content = renderDiscordText(message.content || '', maps);
+        const referencedMessage = message.reference?.messageId ? messageById.get(message.reference.messageId) : null;
+        const replyHTML = message.reference?.messageId ? (referencedMessage
+            ? `<a class="reply-preview" href="#msg-${escapeHTML(referencedMessage.id)}"><span class="reply-mark">↪</span><b>${escapeHTML(maps.users?.[referencedMessage.author.id]?.name || referencedMessage.author.username)}</b><span>${escapeHTML((referencedMessage.content || 'مرفق / Embed').slice(0, 180))}</span></a>`
+            : `<div class="reply-preview unavailable"><span class="reply-mark">↪</span> رسالة مقتبس منها غير موجودة في سجل التذكرة</div>`) : '';
         const memberColor = userData.color || '#e87979';
         const memberGradient = userData.gradient || 'none';
         const roleIcon = userData.roleIcon
@@ -230,7 +235,9 @@ async function createCustomTranscript(channel, info = {}) {
             ? `<div class="message-embeds">${message.embeds.map(embed => renderEmbed(embed, maps)).join('')}</div>`
             : '';
 
-        return `<article class="message">
+        const edited = message.editedAt ? `<span class="edited-indicator" title="آخر تعديل: ${escapeHTML(formatTime(message.editedAt))}">(تم التعديل)</span>` : '';
+        const searchable = escapeHTML([message.content || '', message.author.username, userData.name || ''].join(' ').toLowerCase());
+        return `<article class="message" id="msg-${escapeHTML(message.id)}" data-search="${searchable}" data-author="${escapeHTML(message.author.id)}">
             <img class="avatar" src="${safeUrl(avatar)}" alt="">
             <div class="message-content">
                 <div class="message-header">
@@ -240,12 +247,26 @@ async function createCustomTranscript(channel, info = {}) {
                     <span class="tag">@${tag}</span>
                     <time>${time}</time>
                 </div>
+                ${replyHTML}
                 ${content ? `<div class="text">${content}</div>` : ''}
+                ${edited}
                 ${attachments}
                 ${embeds}
             </div>
         </article>`;
     }).join('');
+
+    const guildIcon = guild.iconURL({ extension: 'png', size: 128 }) || '';
+    const guildName = escapeHTML(guild.name || 'Discord Server');
+    const deletedMessages = Array.isArray(info.deletedMessages) ? info.deletedMessages : [];
+    const deletedHTML = deletedMessages.length ? `<section class="deleted-panel"><b>🗑️ رسائل محذوفة تم تسجيلها</b>${deletedMessages.map(item => `<div class="deleted-item"><span>${escapeHTML(item.author || 'عضو غير معروف')}</span><time>${escapeHTML(item.time || '')}</time><p>${escapeHTML(item.content || 'محتوى غير متاح')}</p></div>`).join('')}</section>` : '';
+    const timelineItems = [
+        { label: 'إنشاء قناة التذكرة', date: channel.createdAt },
+        { label: 'أول رسالة', date: messages[0]?.createdAt },
+        { label: 'آخر رسالة', date: messages[messages.length - 1]?.createdAt },
+        { label: 'إغلاق التذكرة', date: info.closedAt ? new Date(info.closedAt) : null }
+    ].filter(item => item.date && !Number.isNaN(new Date(item.date).getTime()));
+    const timelineHTML = timelineItems.map(item => `<div class="timeline-item"><i></i><span>${escapeHTML(item.label)}</span><time>${escapeHTML(formatTime(item.date))}</time></div>`).join('');
 
     const html = `<!DOCTYPE html>
 <html lang="ar" dir="rtl">
@@ -268,6 +289,7 @@ body:before{content:"";position:fixed;inset:0;background:linear-gradient(120deg,
 .attachments{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.attachment-image{max-width:430px;max-height:390px;border-radius:15px;border:1px solid rgba(255,130,145,.25);display:block;box-shadow:0 10px 30px rgba(0,0,0,.2)}.attachment-file{background:rgba(255,255,255,.06);backdrop-filter:blur(12px);border:1px solid rgba(255,255,255,.1);padding:8px 12px;border-radius:12px;color:#ff929b;text-decoration:none}
 .message-embeds{display:flex;flex-direction:column;gap:10px;margin-top:11px}.discord-embed{display:flex;direction:ltr;background:#1b1d21;border-radius:8px;border-left:4px solid var(--embed-color);padding:12px;gap:12px;max-width:760px;box-shadow:0 5px 20px rgba(0,0,0,.18)}.embed-main{min-width:0;flex:1;text-align:left}.embed-author{font-size:12px;color:#ddd;font-weight:700;margin-bottom:7px}.embed-title,.embed-title-link{font-size:16px;color:#fff;font-weight:800;text-decoration:none;margin-bottom:7px}.embed-description{font-size:13px;color:#dcdee1;line-height:1.55;white-space:normal}.embed-fields{display:grid;grid-template-columns:1fr;gap:9px;margin-top:11px}.embed-field.inline{display:inline-block;width:31%;vertical-align:top;margin-right:2%}.embed-field-name{font-size:12px;font-weight:800;color:#fff;margin-bottom:3px}.embed-field-value{font-size:12px;color:#c9cbd0;line-height:1.5;white-space:normal}.embed-image{display:block;max-width:100%;max-height:330px;border-radius:7px;margin-top:11px}.embed-thumb{width:80px;height:80px;object-fit:cover;border-radius:7px;flex:none}.embed-footer{border-top:1px solid rgba(255,255,255,.07);margin-top:11px;padding-top:8px;color:#9a9ca2;font-size:11px}
 .footer{text-align:center;color:#777984;padding:22px 0 0;font-size:12px}.footer b{color:#ff6876}
+.toolbar{display:flex;gap:9px;flex-wrap:wrap;margin:0 0 14px;position:relative;z-index:1}.toolbar input{flex:1;min-width:180px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.13);border-radius:12px;padding:11px 14px;color:#fff;outline:none}.tool-btn{background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.13);border-radius:12px;color:#eee;padding:10px 14px;cursor:pointer}.tool-btn:hover{background:rgba(227,75,88,.2)}.reply-preview{display:flex;align-items:center;gap:8px;max-width:700px;margin:3px 0 8px;padding:7px 10px;border-left:3px solid #777;border-radius:5px;background:rgba(255,255,255,.045);color:#aeb0b7;text-decoration:none;font-size:12px;overflow:hidden}.reply-preview b{color:#ff9aa4;flex:none}.reply-preview span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.reply-preview.unavailable{opacity:.65}.reply-mark{font-size:16px}.edited-indicator{display:block;color:#85858e;font-size:10px;margin-top:4px}.timeline,.deleted-panel{position:relative;margin:12px 0;background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.085);border-radius:18px;padding:15px}.timeline-title,.deleted-panel>b{display:block;color:#ff8790;font-weight:900;margin-bottom:12px}.timeline-item{display:flex;align-items:center;gap:10px;padding:6px 0;color:#c8c8ce;font-size:12px}.timeline-item i{width:7px;height:7px;border-radius:50%;background:#e34b58;box-shadow:0 0 10px #e34b5870}.timeline-item time{margin-left:auto;color:#85858e}.deleted-item{border-top:1px solid #ffffff12;padding:9px 0;font-size:12px}.deleted-item time{float:right;color:#888}.deleted-item p{margin:5px 0;color:#ddd}.light-mode{color-scheme:light;background:#eef0f5;color:#222}.light-mode:before{opacity:.15}.light-mode .hero,.light-mode .messages,.light-mode .card,.light-mode .summary,.light-mode .timeline,.light-mode .deleted-panel{background:rgba(255,255,255,.82);border-color:#00000018;box-shadow:0 12px 35px #27304418}.light-mode .text,.light-mode .summary-grid,.light-mode .timeline-item,.light-mode .deleted-item p{color:#30323a}.light-mode .tag,.light-mode .message-header time,.light-mode .label{color:#737782}.light-mode .message{border-color:#00000010}.light-mode .message:hover{background:#e34b5810}.light-mode .toolbar input,.light-mode .tool-btn{color:#222;background:#fff;border-color:#00000020}.light-mode .discord-embed{background:#e5e7eb}.light-mode .embed-title,.light-mode .embed-field-name{color:#202127}.lightbox{display:none;position:fixed;inset:0;z-index:9999;background:#050609ed;align-items:center;justify-content:center;padding:20px}.lightbox.open{display:flex}.lightbox img{max-width:95vw;max-height:90vh;object-fit:contain;border-radius:12px}.lightbox button{position:absolute;top:18px;right:20px;background:#ffffff20;border:1px solid #ffffff40;color:white;border-radius:50%;width:40px;height:40px;font-size:22px;cursor:pointer}
 @media(max-width:800px){.cards{grid-template-columns:repeat(2,1fr)}.summary-grid{grid-template-columns:1fr 1fr}.embed-field.inline{width:100%;margin:0}}
 @media(max-width:520px){.wrap{padding:14px 10px 30px}.cards{grid-template-columns:1fr 1fr;gap:8px}.hero{padding:18px}.message{padding:13px 12px}.avatar{width:37px;height:37px}.title{font-size:21px}.summary-grid{grid-template-columns:1fr}.discord-embed{max-width:100%}.embed-thumb{width:60px;height:60px}}
 </style>
@@ -275,7 +297,7 @@ body:before{content:"";position:fixed;inset:0;background:linear-gradient(120deg,
 <body>
 <div class="wrap">
 <section class="hero">
-    <div class="brand"><div class="logo">🎟️</div><div><div class="title">Elsisy Community</div><div class="sub">Ticket Transcript • سجل كامل للتذكرة</div></div></div>
+    <div class="brand">${guildIcon ? `<img class="logo" src="${safeUrl(guildIcon)}" alt="">` : '<div class="logo">🎟️</div>'}<div><div class="title">${guildName}</div><div class="sub">Ticket Transcript • ${escapeHTML(channel.name)} • سجل كامل للتذكرة</div></div></div>
     <div class="cards">
         <div class="card"><div class="label">🎟️ رقم التذكرة</div><div class="value">${escapeHTML(info.ticketNumber || '0000')}</div></div>
         <div class="card"><div class="label">👤 صاحب التذكرة</div><div class="value">${escapeHTML(ownerName)}</div></div>
@@ -294,9 +316,30 @@ body:before{content:"";position:fixed;inset:0;background:linear-gradient(120deg,
         </div>
     </div>
 </section>
+${timelineHTML ? `<section class="timeline"><div class="timeline-title">🕒 Ticket Timeline</div>${timelineHTML}</section>` : ''}
+${deletedHTML}
+<div class="toolbar"><input id="transcriptSearch" type="search" placeholder="ابحث في الرسائل أو أسماء الأعضاء..." aria-label="Search transcript"><button class="tool-btn" id="clearSearch" type="button">مسح البحث</button><button class="tool-btn" id="themeToggle" type="button">☀️ / 🌙 المظهر</button></div>
 <section class="messages">${messageHTML || '<div style="padding:30px;text-align:center;color:#777">لا توجد رسائل في التذكرة.</div>'}</section>
+<div class="lightbox" id="imageLightbox" role="dialog" aria-modal="true"><button type="button" id="closeLightbox" aria-label="إغلاق">×</button><img id="lightboxImage" alt="Preview"></div>
 <div class="footer"><b>Elsisy Community</b> • Ticket System • Cairo Time</div>
 </div>
+<script>
+(() => {
+ const search = document.getElementById('transcriptSearch');
+ const clear = document.getElementById('clearSearch');
+ const theme = document.getElementById('themeToggle');
+ const messages = [...document.querySelectorAll('.message')];
+ search?.addEventListener('input', () => { const q = search.value.trim().toLowerCase(); messages.forEach(el => { el.hidden = q && !el.dataset.search.includes(q); }); });
+ clear?.addEventListener('click', () => { search.value = ''; search.dispatchEvent(new Event('input')); });
+ theme?.addEventListener('click', () => document.body.classList.toggle('light-mode'));
+ const box = document.getElementById('imageLightbox'); const preview = document.getElementById('lightboxImage');
+ document.querySelectorAll('.attachment-image,.embed-image,.embed-thumb').forEach(img => { img.style.cursor = 'zoom-in'; img.addEventListener('click', event => { event.preventDefault(); preview.src = img.src; box.classList.add('open'); }); });
+ const close = () => { box.classList.remove('open'); preview.src = ''; };
+ document.getElementById('closeLightbox')?.addEventListener('click', close);
+ box?.addEventListener('click', event => { if (event.target === box) close(); });
+ document.addEventListener('keydown', event => { if (event.key === 'Escape') close(); });
+})();
+</script>
 </body>
 </html>`;
 
