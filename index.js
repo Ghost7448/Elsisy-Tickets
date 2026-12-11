@@ -56,6 +56,87 @@ const ticketData = readJSON(dataFile, {});
 
 function saveTicketData() { writeJSON(dataFile, ticketData); }
 
+// Discord silently allows only ~2 channel renames per 10 minutes per channel. Every
+// rename in the bot goes through one queue per channel so hitting that limit never
+// breaks an action: the newest requested name wins, short waits are absorbed, and a
+// long wait is retried in the background instead of throwing.
+const renameQueue = new Map();
+
+// Keep Arabic letters, English letters, digits, underscore and hyphen. A run of
+// anything else collapses to a single hyphen, and the edges are trimmed.
+function sanitizeTicketName(input) {
+    return String(input || '')
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-zA-Z0-9\u0600-\u06FF_-]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 80);
+}
+
+// Open tickets keep the ticket_ prefix and closed tickets keep Closed-Climed-, so the
+// ticket state is still readable from the channel name after any number of renames.
+function ticketChannelName(data, label) {
+    const number = String(data?.number || '0000');
+    const clean = sanitizeTicketName(label) || 'ticket';
+    const closed = data?.status === 'مغلقة' || /^Closed-/i.test(data?.currentName || '');
+    return (closed ? `Closed-Climed-${number}-${clean}` : `ticket_${number}_${clean}`).slice(0, 100);
+}
+
+function isRateLimitError(error) {
+    const retryAfter = Number(error?.rawError?.retry_after ?? error?.retryAfter ?? 0);
+    const limited = error?.status === 429 || error?.httpStatus === 429 || error?.code === 20028 || retryAfter > 0;
+    return { limited, retryAfter };
+}
+
+async function attemptRename(channel, target, reason) {
+    for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+            await channel.setName(target, reason);
+            return { ok: true, name: target, retryAfter: 0 };
+        } catch (error) {
+            const { limited, retryAfter } = isRateLimitError(error);
+            if (!limited) return { ok: false, name: target, error, retryAfter: 0 };
+            // Short cooldowns are worth waiting out; long ones would freeze the action.
+            if (retryAfter > 120) return { ok: false, name: target, limited: true, retryAfter };
+            await new Promise(resolve => setTimeout(resolve, Math.ceil(retryAfter * 1000) + 500));
+        }
+    }
+    return { ok: false, name: target, limited: true, retryAfter: 0 };
+}
+
+function scheduleRenameRetry(channel, target, reason, retryAfter) {
+    setTimeout(async () => {
+        try {
+            await channel.setName(target, reason);
+            console.log('[RENAME] Delayed rename applied:', target);
+        } catch (error) {
+            console.error('[RENAME] Delayed rename failed:', error.message);
+        }
+    }, Math.ceil(retryAfter * 1000) + 1000);
+}
+
+function safeRename(channel, nextName, reason = 'Ticket rename') {
+    const target = String(nextName).slice(0, 100);
+    const state = renameQueue.get(channel.id) || { chain: Promise.resolve() };
+    state.next = target;
+    state.reason = reason;
+    state.chain = state.chain.then(async () => {
+        const wanted = state.next;
+        const why = state.reason;
+        const result = await attemptRename(channel, wanted, why);
+        if (!result.ok && result.retryAfter > 120) {
+            scheduleRenameRetry(channel, wanted, why, result.retryAfter);
+            return { ...result, scheduled: true };
+        }
+        return result;
+    });
+    renameQueue.set(channel.id, state);
+    const current = state.chain;
+    return current.finally(() => {
+        if (renameQueue.get(channel.id) === state && state.chain === current) renameQueue.delete(channel.id);
+    });
+}
+
 function getTicketNumber() {
     const data = readJSON(counterFile, { counter: 1 });
     const number = Number(data.counter) || 1;
@@ -562,14 +643,16 @@ client.on('interactionCreate', async interaction => {
             if (data.claimedBy && data.claimedBy !== interaction.user.id) return interaction.reply({ content: `❌ التذكرة مستلمة بالفعل بواسطة <@${data.claimedBy}>`, ephemeral: true });
             data.claimedBy = interaction.user.id;
             data.status = 'قيد المتابعة';
-            const num = data.number;
-            await interaction.channel.setName(`${num}_claimed_${interaction.user.username}`.slice(0, 100));
             saveTicketData();
             await updateTicketLog(interaction.channel.id);
             await sendActionLog(interaction.channel.id, 'تم استلام التذكرة', interaction.user, [
                 { name: '👤 المسؤول الحالي', value: `<@${interaction.user.id}>`, inline: true }
             ]);
-            return interaction.reply({ embeds: [new EmbedBuilder().setColor('#8B0000').setTitle('✅ تم استلام التذكرة').setDescription(`تم استلام التذكرة بواسطة ${interaction.user}\n\nسيتم الرد عليك قريباً.`)] });
+            await interaction.reply({ embeds: [new EmbedBuilder().setColor('#8B0000').setTitle('✅ تم استلام التذكرة').setDescription(`تم استلام التذكرة بواسطة ${interaction.user}\n\nسيتم الرد عليك قريباً.`)] });
+            // Rename after replying: Discord's rename limit can hold this for a while.
+            safeRename(interaction.channel, `ticket_${data.number}_claimed_${sanitizeTicketName(interaction.user.username)}`, 'Ticket claimed')
+                .catch(error => console.error('[RENAME] Claim rename failed:', error));
+            return;
         }
 
         if (interaction.isButton() && interaction.customId === 'manage_ticket') {
@@ -639,27 +722,49 @@ client.on('interactionCreate', async interaction => {
             saveTicketData();
             const claimedMember = data.claimedBy ? await interaction.guild.members.fetch(data.claimedBy).catch(() => null) : null;
             const claimedName = claimedMember?.user?.username || claimedMember?.displayName || 'unclaimed';
-            await interaction.channel.setName(`Closed-Climed-${data.number}-${claimedName}`.slice(0, 100));
             await updateTicketLog(interaction.channel.id);
             await sendActionLog(interaction.channel.id, 'تم قفل التذكرة', interaction.user, [
                 { name: '📝 السبب', value: reason.slice(0, 1024), inline: false }
             ]);
             const closeEmbed = new EmbedBuilder().setColor('#8B0000').setTitle('🔒 تم إغلاق التذكرة').setDescription(`تم إغلاق التذكرة بواسطة ${interaction.user}\n\n📝 **سبب الإغلاق:**\n> ${reason}`).setTimestamp();
-            return interaction.reply({ embeds: [closeEmbed], components: [ticketButtons(true)] });
+            await interaction.reply({ embeds: [closeEmbed], components: [ticketButtons(true)] });
+            // Rename after replying: Discord's rename limit can hold this for a while.
+            safeRename(interaction.channel, `Closed-Climed-${data.number}-${sanitizeTicketName(claimedName)}`, 'Ticket closed')
+                .catch(error => console.error('[RENAME] Close rename failed:', error));
+            return;
         }
 
         if (interaction.isModalSubmit() && interaction.customId === 'rename_modal') {
             const data = ticketData[interaction.channel.id];
             if (!isStaff(interaction.member)) return interaction.reply({ content: '❌ هذه الخاصية متاحة فقط لأعضاء الـ Staff.', ephemeral: true });
-            const newName = interaction.fields.getTextInputValue('ticket_name').trim().toLowerCase().replace(/[^a-zA-Z0-9\\u0600-\\u06FF-_]/g, '-').slice(0, 80);
+            if (!data) return interaction.reply({ content: '❌ بيانات التذكرة غير موجودة.', ephemeral: true });
+
+            const newName = sanitizeTicketName(interaction.fields.getTextInputValue('ticket_name'));
+            if (!newName) return interaction.reply({ content: '❌ اكتب اسمًا صالحًا للتذكرة (حروف عربي أو إنجليزي أو أرقام).', ephemeral: true });
+
+            // Acknowledge first: a rename can wait on Discord's channel rate limit and the
+            // interaction is only valid for 3 seconds.
+            await interaction.deferReply({ ephemeral: true });
+
             const oldName = interaction.channel.name;
-            await interaction.channel.setName(`${data.number}_${newName}`.slice(0, 100));
-            data.currentName = interaction.channel.name; saveTicketData();
-            await sendActionLog(interaction.channel.id, 'تم تغيير اسم التذكرة', interaction.user, [
+            const target = ticketChannelName(data, newName);
+            const result = await safeRename(interaction.channel, target, `Ticket renamed by ${interaction.user.username}`);
+
+            if (!result.ok) {
+                const minutes = Math.max(1, Math.ceil((result.retryAfter || 0) / 60));
+                const content = result.retryAfter > 0
+                    ? `⏳ Discord مسموح له بتغييرين للاسم كل 10 دقايق، فالاسم هيتغير تلقائيًا بعد ${minutes} دقيقة من غير ما تعمل حاجة.`
+                    : '❌ مقدرتش أغير اسم التذكرة، جرّب تاني بعد شوية.';
+                return interaction.editReply({ content });
+            }
+
+            data.currentName = result.name;
+            saveTicketData();
+            sendActionLog(interaction.channel.id, 'تم تغيير اسم التذكرة', interaction.user, [
                 { name: '📝 الاسم السابق', value: '`' + oldName + '`', inline: true },
-                { name: '📝 الاسم الجديد', value: '`' + interaction.channel.name + '`', inline: true }
-            ]);
-            return interaction.reply({ content: `✅ تم تغيير اسم التذكرة إلى \`${interaction.channel.name}\``, ephemeral: true });
+                { name: '📝 الاسم الجديد', value: '`' + result.name + '`', inline: true }
+            ]).catch(error => console.error('[RENAME] Action log failed:', error));
+            return interaction.editReply({ content: `✅ تم تغيير اسم التذكرة إلى \`${result.name}\`` });
         }
 
         if (interaction.isModalSubmit() && interaction.customId === 'status_modal') {
