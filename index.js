@@ -21,15 +21,18 @@ const {
 const { createCustomTranscript } = require('./transcript');
 require('dotenv').config();
 const fs = require('fs');
+const path = require('path');
 
 const client = new Client({
     intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent],
     partials: [Partials.Message, Partials.Channel]
 });
 
-// JSON files stored in the bot's working directory.
-const counterFile = './ticket-counter.json';
-const dataFile = './ticket-data.json';
+// JSON files stored next to this script. Resolving them from __dirname means a
+// restart from another working directory still reads the same files instead of
+// starting with an empty store.
+const counterFile = path.join(__dirname, 'ticket-counter.json');
+const dataFile = path.join(__dirname, 'ticket-data.json');
 const banner = 'https://cdn.discordapp.com/attachments/1469082883498184899/1576291443205480508/file_000000000eb8821085b6a371a2407c35.png?ex=6b0c634e&is=6b0b11ce&hm=3ca77c27ac08b189e18c77b171ad73e4fa937d6d21491697dd093481dad1348f&';
 
 const tickets = {
@@ -43,16 +46,28 @@ const staffRoles = () => [process.env.STAFF_ROLE_1, process.env.STAFF_ROLE_2].fi
 
 function readJSON(file, fallback = {}) {
     try {
-        if (!fs.existsSync(file)) return fallback;
+        if (!fs.existsSync(file)) {
+            console.warn(`[STORE] ${file} does not exist yet; starting empty.`);
+            return fallback;
+        }
         return JSON.parse(fs.readFileSync(file, 'utf8'));
-    } catch { return fallback; }
+    } catch (error) {
+        // Never fail silently: an unreadable store used to look exactly like "no tickets".
+        console.error(`[STORE] Could not read ${file}:`, error.message);
+        return fallback;
+    }
 }
 
 function writeJSON(file, data) {
-    fs.writeFileSync(file, JSON.stringify(data, null, 2));
+    // Write to a temp file and rename, so a crash mid-write cannot leave a
+    // half-written store that the next start would read as empty.
+    const tempFile = `${file}.tmp`;
+    fs.writeFileSync(tempFile, JSON.stringify(data, null, 2));
+    fs.renameSync(tempFile, file);
 }
 
 const ticketData = readJSON(dataFile, {});
+console.log(`[STORE] Loaded ${Object.keys(ticketData).length} ticket(s) from ${dataFile}`);
 
 function saveTicketData() { writeJSON(dataFile, ticketData); }
 
@@ -649,8 +664,8 @@ client.on('interactionCreate', async interaction => {
 
         if (interaction.isButton() && interaction.customId === 'claim_ticket') {
             if (!isStaff(interaction.member)) return interaction.reply({ content: '❌ ليس لديك صلاحية استلام هذا التكت', ephemeral: true });
-            const data = ticketData[interaction.channel.id];
-            if (!data) return interaction.reply({ content: '❌ بيانات التذكرة غير موجودة.', ephemeral: true });
+            const data = recoverTicketData(interaction.channel);
+            if (!data) return interaction.reply({ content: '❌ تعذر التعرف على التذكرة.', ephemeral: true });
             if (data.claimedBy && data.claimedBy !== interaction.user.id) return interaction.reply({ content: `❌ التذكرة مستلمة بالفعل بواسطة <@${data.claimedBy}>`, ephemeral: true });
             data.claimedBy = interaction.user.id;
             data.status = 'قيد المتابعة';
@@ -672,7 +687,6 @@ client.on('interactionCreate', async interaction => {
         }
 
         if (interaction.isButton() && interaction.customId === 'close_ticket') {
-            const data = ticketData[interaction.channel.id];
             const modal = new ModalBuilder().setCustomId('close_ticket_modal').setTitle('🔒 إغلاق التذكرة');
             const reason = new TextInputBuilder().setCustomId('close_reason').setLabel('سبب إغلاق التذكرة').setPlaceholder('اكتب سبب إغلاق التذكرة هنا...').setStyle(TextInputStyle.Paragraph).setRequired(true).setMinLength(3).setMaxLength(500);
             modal.addComponents(new ActionRowBuilder().addComponents(reason));
@@ -743,9 +757,9 @@ client.on('interactionCreate', async interaction => {
         }
 
         if (interaction.isModalSubmit() && interaction.customId === 'rename_modal') {
-            const data = ticketData[interaction.channel.id];
+            const data = recoverTicketData(interaction.channel);
             if (!isStaff(interaction.member)) return interaction.reply({ content: '❌ هذه الخاصية متاحة فقط لأعضاء الـ Staff.', ephemeral: true });
-            if (!data) return interaction.reply({ content: '❌ بيانات التذكرة غير موجودة.', ephemeral: true });
+            if (!data) return interaction.reply({ content: '❌ تعذر التعرف على التذكرة.', ephemeral: true });
 
             const newName = sanitizeTicketName(interaction.fields.getTextInputValue('ticket_name'));
             if (!newName) return interaction.reply({ content: '❌ اكتب اسمًا صالحًا للتذكرة (حروف عربي أو إنجليزي أو أرقام).', ephemeral: true });
@@ -776,7 +790,8 @@ client.on('interactionCreate', async interaction => {
         }
 
         if (interaction.isModalSubmit() && interaction.customId === 'status_modal') {
-            const data = ticketData[interaction.channel.id];
+            const data = recoverTicketData(interaction.channel);
+            if (!data) return interaction.reply({ content: '❌ تعذر التعرف على التذكرة.', ephemeral: true });
             const status = interaction.fields.getTextInputValue('ticket_status').trim();
             const allowed = ['مفتوحة', 'قيد المتابعة', 'معلقة', 'مغلقة'];
             if (!allowed.includes(status)) return interaction.reply({ content: `❌ الحالة يجب أن تكون واحدة من: ${allowed.join('، ')}`, ephemeral: true });
@@ -800,8 +815,9 @@ client.on('interactionCreate', async interaction => {
                 return interaction.update({ embeds: [new EmbedBuilder().setColor('#8B0000').setTitle(title).setDescription('اختر العضو من القائمة التالية.')], components: [new ActionRowBuilder().addComponents(select)] });
             }
             if (action === 'rename') {
-                const data = ticketData[interaction.channel.id];
-                if (!data?.claimedBy) return interaction.reply({ content: '❌ لا يمكن تغيير اسم التذكرة إلا بعد استلامها.', ephemeral: true });
+                const data = recoverTicketData(interaction.channel);
+                if (!data) return interaction.reply({ content: '❌ تعذر التعرف على التذكرة.', ephemeral: true });
+                if (!data.claimedBy) return interaction.reply({ content: '❌ لا يمكن تغيير اسم التذكرة إلا بعد استلامها.', ephemeral: true });
                 const modal = new ModalBuilder().setCustomId('rename_modal').setTitle('✏️ تغيير اسم التذكرة');
                 modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('ticket_name').setLabel('الاسم الجديد').setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(80)));
                 console.log('[RENAME] Opening rename modal for:', interaction.channelId);
@@ -816,8 +832,8 @@ client.on('interactionCreate', async interaction => {
                 return interaction.update({ embeds: [new EmbedBuilder().setColor('#8B0000').setTitle('📂 نقل التذكرة').setDescription('اختر القسم الذي تريد نقل التذكرة إليه.')], components: [new ActionRowBuilder().addComponents(menu)] });
             }
             if (action === 'delete_ticket') {
-                const data = ticketData[interaction.channel.id];
-                if (!data) return interaction.reply({ content: '❌ بيانات التذكرة غير موجودة.', ephemeral: true });
+                const data = recoverTicketData(interaction.channel);
+                if (!data) return interaction.reply({ content: '❌ تعذر التعرف على التذكرة.', ephemeral: true });
                 await interaction.deferReply({ ephemeral: true });
                 data.deletedBy = interaction.user.id;
                 data.deletedAt = Date.now();
@@ -878,7 +894,8 @@ client.on('interactionCreate', async interaction => {
         if (interaction.isUserSelectMenu()) {
             if (!isStaff(interaction.member)) return interaction.reply({ content: '❌ هذه الخاصية متاحة فقط لأعضاء الـ Staff.', ephemeral: true });
             const targetId = interaction.values[0];
-            const data = ticketData[interaction.channel.id];
+            const data = recoverTicketData(interaction.channel);
+            if (!data) return interaction.reply({ content: '❌ تعذر التعرف على التذكرة.', ephemeral: true });
             if (interaction.customId === 'add_member_select') {
                 await interaction.channel.permissionOverwrites.edit(targetId, { ViewChannel: true, SendMessages: true, ReadMessageHistory: true });
                 const addedMember = await interaction.guild.members.fetch(targetId).catch(() => null);
@@ -935,7 +952,8 @@ client.on('interactionCreate', async interaction => {
             const type = tickets[interaction.values[0]];
             if (!type?.category) return interaction.reply({ content: '❌ الـ Category غير مضبوط في الإعدادات.', ephemeral: true });
             await interaction.channel.setParent(type.category, { lockPermissions: false });
-            const data = ticketData[interaction.channel.id];
+            const data = recoverTicketData(interaction.channel);
+            if (!data) return interaction.reply({ content: '❌ تعذر التعرف على التذكرة.', ephemeral: true });
             const oldTypeName = data.typeName;
             data.type = interaction.values[0]; data.typeName = type.name; saveTicketData(); await updateTicketLog(interaction.channel.id);
             await sendActionLog(interaction.channel.id, 'تم نقل التذكرة لقسم آخر', interaction.user, [
@@ -947,7 +965,8 @@ client.on('interactionCreate', async interaction => {
 
         if (interaction.isStringSelectMenu() && interaction.customId === 'status_select') {
             if (!isStaff(interaction.member)) return interaction.reply({ content: '❌ هذه الخاصية متاحة فقط لأعضاء الـ Staff.', ephemeral: true });
-            const data = ticketData[interaction.channel.id];
+            const data = recoverTicketData(interaction.channel);
+            if (!data) return interaction.reply({ content: '❌ تعذر التعرف على التذكرة.', ephemeral: true });
             const oldStatus = data.status;
             data.status = interaction.values[0]; saveTicketData(); await updateTicketLog(interaction.channel.id);
             await sendActionLog(interaction.channel.id, 'تم تغيير حالة التذكرة', interaction.user, [
